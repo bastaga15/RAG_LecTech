@@ -21,7 +21,7 @@ export default function VizPage() {
       </div>
 
       <p className="mx-auto mt-6 w-full max-w-5xl text-center text-xs text-gray-500">
-        Embeddings : Mistral (mistral-embed) · Projection : PCA ·{" "}
+        Embeddings : Gemini (gemini-embedding-001) · Projection : PCA ·{" "}
         <Link href="/" className="underline hover:text-gray-300">
           Poser une question aux articles
         </Link>{" "}

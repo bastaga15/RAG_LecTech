@@ -27,18 +27,19 @@ EVAL_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(EVAL_DIR.parent / "scripts"))
 
 from corpus import ROOT, load_chunks  # noqa: E402
-from mistral_api import EMBEDDING_MODEL, chat, embed_texts  # noqa: E402
+from llm_api import EMBEDDING_MODEL, chat_gemini_json, chat_groq, embed_texts  # noqa: E402
 
 QUESTIONS = EVAL_DIR / "questions.jsonl"
 RESULTS = EVAL_DIR / "results.md"
 ANSWERS = EVAL_DIR / "answers.csv"
 CACHE = EVAL_DIR / ".cache" / "embeddings.json"
+LLM_CACHE = EVAL_DIR / ".cache" / "llm.json"
 
 CHUNK_SIZES = [600, 1200, 2000]
 PROD_CHUNK_SIZE = 1200
 TOP_K = 5  # comme l'API
-GEN_MODEL = "mistral-small-latest"  # comme l'API
-JUDGE_MODEL = "mistral-large-latest"
+GEN_MODEL = "llama-3.3-70b-versatile"  # via Groq, comme l'API
+JUDGE_MODEL = "gemini-flash-lite-latest"  # autre famille que le générateur ; seul modèle fiable en palier gratuit
 
 
 # ------------------------------------------------------------------ recherche
@@ -197,18 +198,29 @@ def evaluate_answers(questions: list[dict], cache: EmbeddingCache) -> list[dict]
         with ANSWERS.open(encoding="utf-8", newline="") as f:
             previous = {row["id"]: row for row in csv.DictReader(f)}
 
+    llm_cache = json.loads(LLM_CACHE.read_text(encoding="utf-8")) if LLM_CACHE.exists() else {}
+
+    def cached(kind: str, model: str, prompt: str, call):
+        """Réponses et jugements mis en cache : une évaluation interrompue (limite
+        journalière d'un palier gratuit) reprend où elle s'est arrêtée."""
+        key = hashlib.sha1(f"{kind}\n{model}\n{prompt}".encode()).hexdigest()
+        if key not in llm_cache:
+            llm_cache[key] = call()
+            LLM_CACHE.parent.mkdir(exist_ok=True)
+            LLM_CACHE.write_text(json.dumps(llm_cache, ensure_ascii=False), encoding="utf-8")
+        return llm_cache[key]
+
     rows = []
     for i, q in enumerate(questions):
         top = [chunks[j] for j in rank_dense(chunk_vectors, question_vectors[i])[:TOP_K]]
         context = build_context(top)
-        answer, gen_model = chat(GEN_MODEL, [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": f"<context>\n{context}\n</context>\n\nQuestion : {q['question']}"},
-        ])
-        raw, judge_model = chat(JUDGE_MODEL, [{"role": "user", "content": JUDGE_PROMPT.format(
-            question=q["question"], reference=q["reference"], context=context, answer=answer)}],
-            temperature=0, max_tokens=300, json_mode=True)
-        verdict = json.loads(raw)
+        user = f"<context>\n{context}\n</context>\n\nQuestion : {q['question']}"
+        answer, gen_model = cached("gen", GEN_MODEL, system_prompt + user, lambda: chat_groq(
+            GEN_MODEL, [{"role": "system", "content": system_prompt}, {"role": "user", "content": user}]))
+        judge_prompt = JUDGE_PROMPT.format(
+            question=q["question"], reference=q["reference"], context=context, answer=answer)
+        verdict, judge_model = cached("judge", JUDGE_MODEL, judge_prompt,
+                                      lambda: chat_gemini_json(JUDGE_MODEL, judge_prompt))
         old = previous.get(q["id"], {})
         rows.append({
             "id": q["id"], "type": q["type"], "question": q["question"], "reference": q["reference"],
