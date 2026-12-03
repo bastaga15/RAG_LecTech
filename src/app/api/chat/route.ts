@@ -1,10 +1,12 @@
+import Groq from "groq-sdk";
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 import { type Chunk, findTopChunks } from "@/lib/embeddings";
-import { embed, streamChat } from "@/lib/mistral";
 import systemPrompt from "@/lib/system-prompt.json";
 import { readFile } from "fs/promises";
 import { join } from "path";
+
+const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
 let ratelimit: Ratelimit | null = null;
 if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
@@ -25,6 +27,33 @@ async function getChunks(): Promise<Chunk[]> {
   return cachedChunks;
 }
 
+async function embedQuery(text: string): Promise<number[]> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent?key=${process.env.GOOGLE_AI_API_KEY}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          content: { parts: [{ text }] },
+        }),
+        signal: controller.signal,
+      }
+    );
+    if (!res.ok) {
+      throw new Error("Embedding service unavailable");
+    }
+    const data = await res.json();
+    return data.embedding.values;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+// Consignes partagées avec l'évaluation (eval/run_eval.py)
 const SYSTEM_PROMPT = systemPrompt.system;
 
 const SECURITY_HEADERS = {
@@ -58,14 +87,10 @@ export async function POST(request: Request) {
     }
 
     // Embed the question
-    const queryEmbedding = await embed(message);
+    const queryEmbedding = await embedQuery(message);
 
     // Find relevant chunks
     const chunks = await getChunks();
-    if (chunks[0]?.embedding.length !== queryEmbedding.length) {
-      // L'index a été calculé avec un autre modèle : relancer scripts/build-embeddings.py
-      throw new Error("Embedding dimension mismatch");
-    }
     const topChunks = findTopChunks(queryEmbedding, chunks, 5);
 
     const context = topChunks
@@ -77,17 +102,20 @@ export async function POST(request: Request) {
       ...new Map(topChunks.map((c) => [c.slug, { slug: c.slug, title: c.title }])).values(),
     ];
 
-    // Stream from Mistral
-    const stream = await streamChat(
-      [
+    // Stream from Groq (Llama 3.3)
+    const stream = await groq.chat.completions.create({
+      model: "llama-3.3-70b-versatile",
+      messages: [
         { role: "system", content: SYSTEM_PROMPT },
         {
           role: "user",
           content: `<context>\n${context}\n</context>\n\nQuestion : ${message}`,
         },
       ],
-      { temperature: 0.3, maxTokens: 1024 }
-    );
+      stream: true,
+      temperature: 0.3,
+      max_tokens: 1024,
+    });
 
     // Return as SSE stream
     const encoder = new TextEncoder();
@@ -95,15 +123,14 @@ export async function POST(request: Request) {
       async start(controller) {
         // Les articles cités partent en premier, pour que l'interface puisse les afficher
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ sources })}\n\n`));
-        try {
-          for await (const text of stream) {
+        for await (const chunk of stream) {
+          const text = chunk.choices[0]?.delta?.content || "";
+          if (text) {
             controller.enqueue(encoder.encode(`data: ${JSON.stringify({ text })}\n\n`));
           }
-          controller.enqueue(encoder.encode("data: [DONE]\n\n"));
-          controller.close();
-        } catch (error) {
-          controller.error(error);
         }
+        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+        controller.close();
       },
     });
 

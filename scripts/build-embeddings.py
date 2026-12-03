@@ -1,10 +1,10 @@
 """
-Découpe les articles Markdown, calcule leurs embeddings avec Mistral (mistral-embed)
+Découpe les articles Markdown, calcule leurs embeddings avec Gemini (gemini-embedding-001)
 et écrit data/embeddings.json (utilisé par l'API) et public/embeddings-map.json (carte).
 
 Usage :
   pip install -r scripts/requirements.txt
-  export MISTRAL_API_KEY=...
+  GOOGLE_AI_API_KEY dans l'environnement ou dans .env
   python scripts/build-embeddings.py
 """
 
@@ -14,7 +14,7 @@ import numpy as np
 from sklearn.decomposition import PCA
 
 from corpus import ROOT, load_chunks
-from mistral_api import embed_texts
+from llm_api import embed_texts
 
 OUTPUT = ROOT / "data" / "embeddings.json"
 OUTPUT_2D = ROOT / "public" / "embeddings-map.json"
