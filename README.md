@@ -1,51 +1,55 @@
 # RAG_LecTech
 
-Un chatbot qui répond aux questions sur les articles de [lectech.fr](https://lectech.fr) et cite les articles dont vient chaque réponse.
+A chatbot that answers questions about the articles on [lectech.fr](https://lectech.fr) and cites the articles each answer comes from.
 
-## Le problème
+Live demo: [rag.lectech.fr](https://rag.lectech.fr)
 
-Un modèle de langage ne connaît pas vos documents. Lui donner tout le corpus à chaque question coûte cher et dilue l'information utile. Le RAG (Retrieval-Augmented Generation) ne lui fournit que les passages qui concernent la question.
+> The corpus and the chatbot answers are in French; the code and docs are in English.
 
-Ce dépôt en est une implémentation volontairement courte, sans base vectorielle ni framework : environ 600 lignes, lisibles en une demi-heure.
+## The problem
 
-## Fonctionnement
+A language model does not know your documents. Handing it the whole corpus with every question is expensive and drowns the useful information. Retrieval-Augmented Generation (RAG) gives it only the passages relevant to the question.
 
-1. `scripts/build-embeddings.py` découpe les 23 articles en 50 passages et calcule leur embedding avec Gemini.
-2. À chaque question, l'API calcule l'embedding de la question et retient les 5 passages les plus proches par similarité cosinus.
-3. Ces passages sont fournis à Llama 3.3 (via Groq), qui rédige la réponse en streaming.
-4. L'interface affiche la réponse et les articles consultés, avec un lien vers chacun.
+This repository is a deliberately short implementation: no vector database, no framework, about 600 lines you can read in half an hour.
+
+## How it works
+
+1. `scripts/build-embeddings.py` splits the 23 articles into 50 passages and computes their embeddings with Gemini.
+2. For each question, the API embeds the question and keeps the 5 closest passages by cosine similarity.
+3. Those passages are passed to Llama 3.3 (via Groq), which writes the answer and streams it back.
+4. The interface shows the answer and the articles used, with a link to each.
 
 ```
-question ──> embedding ──> similarité cosinus ──> 5 passages ──> LLM ──> réponse + sources
+question ──> embedding ──> cosine similarity ──> 5 passages ──> LLM ──> answer + sources
                                   ▲
-                 data/embeddings.json (calculé une fois)
+                 data/embeddings.json (computed once)
 ```
 
-| Rôle | Choix | Raison |
+| Role | Choice | Reason |
 |---|---|---|
-| Embeddings | Gemini `gemini-embedding-001`, 3 072 dimensions | Palier gratuit suffisant |
-| Recherche | Similarité cosinus sur un fichier JSON | 50 passages : une base vectorielle serait superflue |
-| Génération | Llama 3.3 70B via Groq | Rapide, palier gratuit |
-| Limitation de débit | Upstash Redis, 20 requêtes par heure et par IP | Protège les quotas |
-| Interface et API | Next.js, Tailwind CSS | Un seul déploiement |
+| Embeddings | Gemini `gemini-embedding-001`, 3,072 dimensions | The free tier is enough |
+| Retrieval | Cosine similarity over a JSON file | With 50 passages, a vector database would be overkill |
+| Generation | Llama 3.3 70B via Groq | Fast, free tier |
+| Rate limiting | Upstash Redis, 20 requests per hour per IP | Protects the quotas |
+| UI and API | Next.js, Tailwind CSS | A single deployment |
 
-La page `/viz` affiche la projection en deux dimensions des 50 passages.
+The `/viz` page shows a two-dimensional projection of the 50 passages.
 
-## Installation
+## Setup
 
-Prérequis : Node.js 20 ou plus. Python 3.10 ou plus seulement pour recalculer l'index.
+Requirements: Node.js 20 or later. Python 3.10 or later only if you want to recompute the index.
 
 ```bash
 git clone https://github.com/bastaga15/RAG_LecTech.git
 cd RAG_LecTech
 npm install
-cp .env.example .env   # puis renseigner les clés
+cp .env.example .env   # then fill in the keys
 npm run dev
 ```
 
-Clés à créer, toutes disponibles en palier gratuit : [Groq](https://console.groq.com), [Google AI Studio](https://aistudio.google.com), [Upstash](https://console.upstash.com). Sans les deux variables Upstash, la limitation de débit est simplement désactivée.
+Keys to create, all available on a free tier: [Groq](https://console.groq.com), [Google AI Studio](https://aistudio.google.com), [Upstash](https://console.upstash.com). Without the two Upstash variables, rate limiting is simply disabled.
 
-L'index est versionné, il n'y a donc rien à calculer pour lancer le projet. Pour l'adapter à un autre corpus, remplacez les fichiers de `content/articles/` puis :
+The index is committed, so there is nothing to compute to run the project. To adapt it to another corpus, replace the files in `content/articles/`, then run:
 
 ```bash
 pip install -r scripts/requirements.txt
@@ -55,44 +59,72 @@ python scripts/build-embeddings.py
 ## Structure
 
 ```
-content/articles/        Les 23 articles, en Markdown
-data/embeddings.json     Passages et embeddings, lus par l'API
-public/embeddings-map.json  Projection 2D pour la carte
-scripts/build-embeddings.py  Calcul de l'index (corpus.py : découpage, llm_api.py : appels HTTP)
-eval/                       Questions de test, script et résultats de l'évaluation
-src/app/api/chat/route.ts   Recherche, appel au LLM, streaming
-src/app/page.tsx            Interface de chat
-src/app/viz/page.tsx        Carte des passages
+content/articles/        The 23 articles, in Markdown
+data/embeddings.json     Passages and embeddings, read by the API
+public/embeddings-map.json  2D projection for the map
+scripts/build-embeddings.py  Index computation (corpus.py: chunking, llm_api.py: HTTP calls)
+eval/                       Test questions, evaluation script and results
+src/app/api/chat/route.ts   Retrieval, LLM call, streaming
+src/app/page.tsx            Chat interface
+src/app/viz/page.tsx        Passage map
 src/components/EmbeddingMap.tsx
-src/lib/embeddings.ts       Similarité cosinus
-src/lib/system-prompt.json  Consignes du modèle, partagées avec l'évaluation
+src/lib/embeddings.ts       Cosine similarity
+src/lib/system-prompt.json  Model instructions, shared with the evaluation
 ```
 
-## Évaluation
+## Evaluation
 
-`eval/questions.jsonl` contient 48 questions : 34 factuelles, 6 qui demandent de croiser deux articles, et 8 dont la réponse n'est pas dans le corpus. Pour chacune, l'article attendu et la réponse attendue, vérifiée dans l'article. Plus de la moitié des questions évitent volontairement les mots de l'article, pour tester la recherche par le sens plutôt que par les mots.
+`eval/questions.jsonl` contains 48 questions: 34 factual, 6 that require combining two articles, and 8 whose answer is not in the corpus (to test that the chatbot refuses instead of making something up). Each question comes with the expected article(s) and a reference answer checked against the article text. Over half of the questions deliberately avoid the articles' keywords, so they test retrieval by meaning rather than by word overlap. Gold labels are at article level: a retrieval counts as a hit if any passage from the expected article is among the retrieved passages.
 
-`eval/run_eval.py` mesure deux choses :
+`eval/run_eval.py` measures two things:
 
-1. **La recherche des passages** : l'article attendu est-il parmi les 5 passages retenus (Hit@5, MRR) ? Trois méthodes sont comparées (embeddings, BM25 par mots-clés, fusion des deux par Reciprocal Rank Fusion), chacune avec des passages de 600, 1 200 et 2 000 caractères.
-2. **Les réponses**, dans la configuration de production : un modèle juge d'une autre famille que celui qui répond (`gemini-flash-lite-latest`) dit si la réponse est correcte par rapport à la réponse attendue, fidèle aux extraits, et si le chatbot refuse bien les questions hors corpus. Le juge est lui-même contrôlé : on annote une partie des réponses à la main dans `eval/answers.csv` (colonne `human_correct`), puis `--agreement` calcule l'accord.
+1. **Passage retrieval.** Is a passage from the expected article among the 5 retrieved (Hit@5)? Hit@1 and MRR@10 measure how high it ranks. Three methods are compared (embeddings, BM25 keyword search, and the two fused with Reciprocal Rank Fusion), each with passages of 600, 1,200 and 2,000 characters. Only the 40 answerable questions are scored here.
+2. **Answers**, in the production configuration. Answers are generated by Llama 3.3 70B via Groq. A judge from a different model family (`gemini-flash-lite-latest`) then decides whether each answer is correct against the reference, whether it is faithful to the retrieved passages, and whether the chatbot correctly refuses the out-of-corpus questions. The judge is itself checked: part of the answers are annotated by hand in `eval/answers.csv` (`human_correct` column), and `--agreement` computes the agreement between judge and human.
 
 ```bash
 pip install -r scripts/requirements.txt
-python eval/run_eval.py --bm25-only   # sans clé API
-python eval/run_eval.py --answers     # tout, avec les clés Gemini et Groq (dans .env)
+python eval/run_eval.py --bm25-only   # no API key needed
+python eval/run_eval.py --answers     # everything, with the Gemini and Groq keys (in .env)
+python eval/run_eval.py --agreement   # judge vs. human annotations
 ```
 
-Les résultats sont dans [`eval/results.md`](eval/results.md). Réponses et jugements sont mis en cache : une évaluation interrompue par la limite journalière d'un palier gratuit reprend où elle s'est arrêtée.
+Full results are in [`eval/results.md`](eval/results.md) (the report itself is written in French). Answers and judgments are cached, so an evaluation interrupted by a free tier's daily limit resumes where it stopped.
 
-## Limites connues
+### Retrieval results
 
-- La recherche parcourt tous les passages à chaque question. C'est adapté à quelques centaines de passages, pas à des dizaines de milliers.
-- Le découpage suit les paragraphes sans tenir compte du sens. Un passage peut couper un raisonnement en deux.
-- Le chatbot n'a pas de mémoire : chaque question est traitée seule.
+Run of 2026-12-03, 40 answerable questions, top-5 passages, `gemini-embedding-001`. The production configuration is embeddings with 1,200-character passages.
 
-## Licence
+| Method | Passage size | Passages | Hit@1 | Hit@5 | MRR@10 |
+|---|---|---|---|---|---|
+| BM25 | 600 chars | 94 | 90% | 95% | 0.92 |
+| Embeddings | 600 chars | 94 | 98% | 100% | 0.99 |
+| Hybrid (RRF) | 600 chars | 94 | 98% | 100% | 0.98 |
+| BM25 | 1,200 chars | 50 | 90% | 98% | 0.93 |
+| **Embeddings (production)** | 1,200 chars | 50 | 92% | 100% | 0.95 |
+| Hybrid (RRF) | 1,200 chars | 50 | 95% | 100% | 0.97 |
+| BM25 | 2,000 chars | 28 | 92% | 98% | 0.94 |
+| Embeddings | 2,000 chars | 28 | 90% | 100% | 0.94 |
+| Hybrid (RRF) | 2,000 chars | 28 | 98% | 100% | 0.98 |
 
-Le code est sous licence MIT (voir `LICENSE`). Les articles de `content/articles/` restent la propriété de leur auteur et ne sont pas couverts par cette licence.
+`results.md` also reports Recall@5 and a factual/synthesis split of Hit@5.
+
+### Findings so far
+
+On a corpus of 23 articles, retrieval is nearly saturated. Embeddings reach 100% Hit@5 with the production configuration, and BM25 alone reaches 98% Hit@5 with 1,200- and 2,000-character passages. The differences between methods therefore only show up at rank 1: the production configuration gets 92% Hit@1, while 600-character passages reach 98% Hit@1 with embeddings or hybrid retrieval. With 40 scored questions, one question is worth 2.5 points, so gaps of a few points are within noise. Retrieval is therefore not where the quality of this chatbot is decided; the quality of the generated answers is.
+
+**Answer-quality results: to be added after the first full run.** (LLM-judge correctness, faithfulness to the retrieved passages, refusal on out-of-corpus questions, and judge/human agreement.)
+
+## Known limitations
+
+- Retrieval scans every passage for each question. That suits a few hundred passages, not tens of thousands.
+- Chunking follows paragraphs without regard to meaning, so a passage can cut an argument in two.
+- The chatbot has no memory: each question is handled on its own.
+- The corpus is small (23 articles, 50 passages), so retrieval metrics saturate and cannot separate the methods well beyond rank 1.
+- The judge is a free-tier model (`gemini-flash-lite-latest`). It comes from a different family than the generator, but it is a small model, and its verdicts are only as trustworthy as its measured agreement with human annotations.
+- The 48 questions were drafted with an LLM from the articles, with each reference answer checked against the source text, and have not been reviewed by independent annotators. Gold labels are at article level, not passage level, so a hit does not prove the passage that answers the question was retrieved.
+
+## License
+
+The code is under the MIT license (see `LICENSE`). The articles in `content/articles/` remain the property of their author and are not covered by this license.
 
 Bastien Lechat, [LecTech](https://lectech.fr)
