@@ -122,7 +122,7 @@ On a corpus of 23 articles, retrieval is nearly saturated. Embeddings reach 100%
 
 The two failures are informative. `q05` is a synthesis question that needs two articles: only one was retrieved, and the model said the second case was not in the excerpts instead of inventing it. `q11` is a misattribution: the answer says the prospect uses the verbal tic "Ok ok", when it is the author's.
 
-**Caveat: the judge has not been validated against human annotation yet** (`--agreement` is waiting for annotated rows in `eval/answers.csv`), so treat these percentages as indicative. With 40 scored questions, one answer is worth 2.5 points.
+**Judge check.** The author annotated 24 randomly drawn answers (20 in-corpus, 4 out-of-corpus) without seeing the judge's verdict: the judge and the author agree on 24/24 (`python eval/run_eval.py --agreement`). All 24 were answers the judge had passed, so the check shows the judge is not lenient on this sample. It does not test its strictness: the two answers the judge failed (`q05`, `q11`) were not in the sample. With 40 scored questions, one answer is worth 2.5 points.
 
 ## Known limitations
 
@@ -131,7 +131,7 @@ The two failures are informative. `q05` is a synthesis question that needs two a
 - The chatbot has no memory: each question is handled on its own.
 - The corpus is small (23 articles, 50 passages), so retrieval metrics saturate and cannot separate the methods well beyond rank 1.
 - The judge is a free-tier model (`gemini-flash-lite-latest`). It comes from a different family than the generator, but it is a small model, and its verdicts are only as trustworthy as its measured agreement with human annotations.
-- The 48 questions were drafted with an LLM from the articles, with each reference answer checked against the source text, and have not been reviewed by independent annotators. Gold labels are at article level, not passage level, so a hit does not prove the passage that answers the question was retrieved.
+- The 48 questions were drafted with an LLM from the articles, with each reference answer checked against the source text, then read through by the project author. They have not been reviewed by independent annotators. Gold labels are at article level, not passage level, so a hit does not prove the passage that answers the question was retrieved.
 
 ## License
 
