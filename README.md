@@ -111,7 +111,18 @@ Run of 2026-12-03, 40 answerable questions, top-5 passages, `gemini-embedding-00
 
 On a corpus of 23 articles, retrieval is nearly saturated. Embeddings reach 100% Hit@5 with the production configuration, and BM25 alone reaches 98% Hit@5 with 1,200- and 2,000-character passages. The differences between methods therefore only show up at rank 1: the production configuration gets 92% Hit@1, while 600-character passages reach 98% Hit@1 with embeddings or hybrid retrieval. With 40 scored questions, one question is worth 2.5 points, so gaps of a few points are within noise. Retrieval is therefore not where the quality of this chatbot is decided; the quality of the generated answers is.
 
-**Answer-quality results: to be added after the first full run.** (LLM-judge correctness, faithfulness to the retrieved passages, refusal on out-of-corpus questions, and judge/human agreement.)
+**Answer quality** (production configuration: `openai/gpt-oss-120b` answers, `gemini-3.5-flash-lite` judge, one run on 2026-12-09):
+
+| Measure | Result |
+|---|---|
+| Correct answers (40 in-corpus questions) | 95% (38/40) |
+| Answers faithful to the retrieved passages (all 48) | 96% (46/48) |
+| False refusals (in-corpus questions) | 0/40 |
+| Out-of-corpus questions handled correctly (says the information is not in the articles) | 8/8 |
+
+The two failures are informative. `q05` is a synthesis question that needs two articles: only one was retrieved, and the model said the second case was not in the excerpts instead of inventing it. `q11` is a misattribution: the answer says the prospect uses the verbal tic "Ok ok", when it is the author's.
+
+**Caveat: the judge has not been validated against human annotation yet** (`--agreement` is waiting for annotated rows in `eval/answers.csv`), so treat these percentages as indicative. With 40 scored questions, one answer is worth 2.5 points.
 
 ## Known limitations
 

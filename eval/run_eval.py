@@ -187,6 +187,32 @@ def build_context(top_chunks: list[dict]) -> str:
     )
 
 
+VERDICT_KEYS = ("refused", "correct", "faithful")
+
+
+def normalise_verdict(raw) -> dict | None:
+    """Le juge renvoie parfois une liste d'un objet au lieu d'un objet : on accepte les deux."""
+    if isinstance(raw, list) and raw and isinstance(raw[0], dict):
+        raw = raw[0]
+    if isinstance(raw, dict) and all(isinstance(raw.get(k), bool) for k in VERDICT_KEYS):
+        return raw
+    return None
+
+
+def judge_verdict(cached, judge_prompt: str, llm_cache: dict) -> tuple[dict, str]:
+    """Verdict du juge, relancé (hors cache) si la réponse est mal formée."""
+    key = hashlib.sha1(f"judge\n{JUDGE_MODEL}\n{judge_prompt}".encode()).hexdigest()
+    raw, model = cached("judge", JUDGE_MODEL, judge_prompt, lambda: chat_gemini_json(JUDGE_MODEL, judge_prompt))
+    for _ in range(3):
+        verdict = normalise_verdict(raw)
+        if verdict:
+            return verdict, model
+        raw, model = chat_gemini_json(JUDGE_MODEL, judge_prompt)
+        llm_cache[key] = [raw, model]
+        LLM_CACHE.write_text(json.dumps(llm_cache, ensure_ascii=False), encoding="utf-8")
+    raise RuntimeError(f"Verdict du juge inexploitable : {raw!r}")
+
+
 def evaluate_answers(questions: list[dict], cache: EmbeddingCache) -> list[dict]:
     system_prompt = json.loads((ROOT / "src" / "lib" / "system-prompt.json").read_text(encoding="utf-8"))["system"]
     _, chunks = load_chunks(PROD_CHUNK_SIZE)
@@ -219,8 +245,7 @@ def evaluate_answers(questions: list[dict], cache: EmbeddingCache) -> list[dict]
             GEN_MODEL, [{"role": "system", "content": system_prompt}, {"role": "user", "content": user}]))
         judge_prompt = JUDGE_PROMPT.format(
             question=q["question"], reference=q["reference"], context=context, answer=answer)
-        verdict, judge_model = cached("judge", JUDGE_MODEL, judge_prompt,
-                                      lambda: chat_gemini_json(JUDGE_MODEL, judge_prompt))
+        verdict, judge_model = judge_verdict(cached, judge_prompt, llm_cache)
         old = previous.get(q["id"], {})
         rows.append({
             "id": q["id"], "type": q["type"], "question": q["question"], "reference": q["reference"],
@@ -286,7 +311,8 @@ def write_report(questions: list[dict], retrieval: list[dict], answers: list[dic
     if answers:
         ans = [a for a in answers if a["type"] != "unanswerable"]
         out = [a for a in answers if a["type"] == "unanswerable"]
-        mean = lambda rows, k: sum(int(r[k]) for r in rows) / len(rows)  # noqa: E731
+        count = lambda rows, k: sum(int(r[k]) for r in rows)  # noqa: E731
+        share = lambda rows, k: f"{count(rows, k) / len(rows):.0%} ({count(rows, k)}/{len(rows)})"  # noqa: E731
         lines += [
             "",
             "## Qualité des réponses (configuration de prod)",
@@ -296,10 +322,16 @@ def write_report(questions: list[dict], retrieval: list[dict], answers: list[dic
             "",
             "| Mesure | Valeur |",
             "|---|---|",
-            f"| Réponses correctes (questions du corpus) | {mean(ans, 'judge_correct'):.0%} |",
-            f"| Réponses fidèles aux extraits | {mean(answers, 'judge_faithful'):.0%} |",
-            f"| Refus à tort (questions du corpus) | {mean(ans, 'judge_refused'):.0%} |",
-            f"| Refus à raison (questions hors corpus) | {mean(out, 'judge_refused'):.0%} |",
+            f"| Réponses correctes (questions du corpus) | {share(ans, 'judge_correct')} |",
+            f"| Réponses fidèles aux extraits (toutes les questions) | {share(answers, 'judge_faithful')} |",
+            f"| Refus à tort (questions du corpus) | {share(ans, 'judge_refused')} |",
+            f"| Hors corpus : le chatbot dit que l'information n'est pas dans les articles | {share(out, 'judge_correct')} |",
+            "",
+            "Pour les questions hors corpus, « correct » (rubrique du juge) veut dire que le chatbot ne répond pas "
+            "dans le vide : il refuse ou dit que l'information n'est pas dans les articles. "
+            "L'indicateur strict `judge_refused` (formule de refus explicite) est plus bas "
+            f"({share(out, 'judge_refused')}) : la différence est une réponse du type « aucun projet de ce genre "
+            "n'est mentionné », correcte mais sans formule de refus.",
         ]
     RESULTS.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Écrit : {RESULTS}")

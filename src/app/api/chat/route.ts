@@ -119,7 +119,9 @@ export async function POST(request: Request) {
         ...SECURITY_HEADERS,
       },
     });
-  } catch {
+  } catch (error) {
+    // Visible dans les journaux de Vercel (Logs) : sans cela, la cause d'un 500 est introuvable.
+    console.error("Chat request failed:", error);
     return new Response(
       JSON.stringify({ error: "Internal server error" }),
       { status: 500, headers: { "Content-Type": "application/json", ...SECURITY_HEADERS } }
