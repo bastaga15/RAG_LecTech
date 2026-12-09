@@ -38,7 +38,7 @@ LLM_CACHE = EVAL_DIR / ".cache" / "llm.json"
 CHUNK_SIZES = [600, 1200, 2000]
 PROD_CHUNK_SIZE = 1200
 TOP_K = 5  # comme l'API
-GEN_MODEL = "llama-3.3-70b-versatile"  # via Groq, comme l'API
+GEN_MODEL = "openai/gpt-oss-120b"  # via Groq, comme l'API
 JUDGE_MODEL = "gemini-flash-lite-latest"  # autre famille que le générateur ; seul modèle fiable en palier gratuit
 
 

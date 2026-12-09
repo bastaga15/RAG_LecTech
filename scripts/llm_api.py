@@ -1,7 +1,7 @@
 """Appels HTTP aux API utilisées par l'index et l'évaluation, sans SDK.
 
 - Embeddings : Gemini (même modèle que l'API du site).
-- Génération : Llama 3.3 via Groq (comme l'API du site), API compatible OpenAI.
+- Génération : gpt-oss-120b via Groq (comme l'API du site), API compatible OpenAI.
 - Juge de l'évaluation : Gemini.
 
 Les clés sont lues dans l'environnement, ou à défaut dans le fichier .env à la racine.
@@ -38,7 +38,8 @@ def _post(url: str, payload: dict, headers: dict, retries: int = 8) -> dict:
     request = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", **headers},
+        # Cloudflare (devant Groq) refuse la signature par défaut de urllib : en-tête explicite.
+        headers={"Content-Type": "application/json", "User-Agent": "rag-lectech-eval/1.0", **headers},
         method="POST",
     )
     for attempt in range(retries):
@@ -75,11 +76,12 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
 
 
 def chat_groq(model: str, messages: list[dict], temperature: float = 0.3,
-              max_tokens: int = 1024) -> tuple[str, str]:
+              max_tokens: int = 2048) -> tuple[str, str]:
     """Renvoie (texte de la réponse, identifiant du modèle qui a répondu)."""
     data = _post(
         GROQ_URL,
-        {"model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens},
+        {"model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens,
+         "reasoning_effort": "low"},  # comme l'API du site
         {"Authorization": f"Bearer {_key('GROQ_API_KEY')}"},
     )
     return data["choices"][0]["message"]["content"], data.get("model", model)

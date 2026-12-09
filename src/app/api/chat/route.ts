@@ -68,7 +68,14 @@ export async function POST(request: Request) {
     if (ratelimit) {
       const forwarded = request.headers.get("x-forwarded-for");
       const ip = forwarded ? forwarded.split(",")[0].trim() : "anonymous";
-      const { success } = await ratelimit.limit(ip);
+      // Si Upstash est indisponible, on laisse passer : mieux vaut une démo sans limite
+      // qu'une démo en panne (les quotas gratuits de Groq et Gemini protègent déjà la facture).
+      let success = true;
+      try {
+        ({ success } = await ratelimit.limit(ip));
+      } catch (error) {
+        console.error("Rate limiter unavailable, request allowed", error);
+      }
       if (!success) {
         return new Response(
           JSON.stringify({ error: "Too many requests. Please try again later." }),
@@ -102,9 +109,10 @@ export async function POST(request: Request) {
       ...new Map(topChunks.map((c) => [c.slug, { slug: c.slug, title: c.title }])).values(),
     ];
 
-    // Stream from Groq (Llama 3.3)
+    // Stream from Groq (gpt-oss-120b : un modèle à raisonnement, effort bas pour rester rapide)
     const stream = await groq.chat.completions.create({
-      model: "llama-3.3-70b-versatile",
+      model: "openai/gpt-oss-120b",
+      reasoning_effort: "low",
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         {
@@ -114,7 +122,7 @@ export async function POST(request: Request) {
       ],
       stream: true,
       temperature: 0.3,
-      max_tokens: 1024,
+      max_tokens: 2048,
     });
 
     // Return as SSE stream
