@@ -8,8 +8,6 @@
     "start": "next start"
   },
   "dependencies": {
-    "@upstash/ratelimit": "^2.0.8",
-    "@upstash/redis": "^1.37.0",
     "groq-sdk": "^1.1.1",
     "next": "^16.1.6",
     "react": "^19.2.4",

@@ -30,7 +30,6 @@ question ──> embedding ──> cosine similarity ──> 5 passages ──> 
 | Embeddings | Gemini `gemini-embedding-001`, 3,072 dimensions | The free tier is enough |
 | Retrieval | Cosine similarity over a JSON file | With 50 passages, a vector database would be overkill |
 | Generation | gpt-oss-120b via Groq | Open-weight model, fast, free tier |
-| Rate limiting | Upstash Redis, 20 requests per hour per IP | Protects the quotas |
 | UI and API | Next.js, Tailwind CSS | A single deployment |
 
 The `/viz` page shows a two-dimensional projection of the 50 passages.
@@ -47,7 +46,7 @@ cp .env.example .env   # then fill in the keys
 npm run dev
 ```
 
-Keys to create, all available on a free tier: [Groq](https://console.groq.com), [Google AI Studio](https://aistudio.google.com), [Upstash](https://console.upstash.com). Without the two Upstash variables, rate limiting is simply disabled.
+Keys to create, both available on a free tier: [Groq](https://console.groq.com) and [Google AI Studio](https://aistudio.google.com). There is no rate limiter of its own: the free-tier quotas of Groq and Gemini are the safeguard.
 
 The index is committed, so there is nothing to compute to run the project. To adapt it to another corpus, replace the files in `content/articles/`, then run:
 

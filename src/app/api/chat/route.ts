@@ -1,21 +1,10 @@
 import Groq from "groq-sdk";
-import { Ratelimit } from "@upstash/ratelimit";
-import { Redis } from "@upstash/redis";
 import { type Chunk, findTopChunks } from "@/lib/embeddings";
 import systemPrompt from "@/lib/system-prompt.json";
 import { readFile } from "fs/promises";
 import { join } from "path";
 
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-
-let ratelimit: Ratelimit | null = null;
-if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
-  ratelimit = new Ratelimit({
-    redis: Redis.fromEnv(),
-    limiter: Ratelimit.slidingWindow(20, "1 h"),
-    analytics: false,
-  });
-}
 
 let cachedChunks: Chunk[] | null = null;
 
@@ -64,26 +53,6 @@ const SECURITY_HEADERS = {
 
 export async function POST(request: Request) {
   try {
-    // Rate limiting
-    if (ratelimit) {
-      const forwarded = request.headers.get("x-forwarded-for");
-      const ip = forwarded ? forwarded.split(",")[0].trim() : "anonymous";
-      // Si Upstash est indisponible, on laisse passer : mieux vaut une démo sans limite
-      // qu'une démo en panne (les quotas gratuits de Groq et Gemini protègent déjà la facture).
-      let success = true;
-      try {
-        ({ success } = await ratelimit.limit(ip));
-      } catch (error) {
-        console.error("Rate limiter unavailable, request allowed", error);
-      }
-      if (!success) {
-        return new Response(
-          JSON.stringify({ error: "Too many requests. Please try again later." }),
-          { status: 429, headers: { "Content-Type": "application/json", ...SECURITY_HEADERS } }
-        );
-      }
-    }
-
     const body = await request.json();
     const message = typeof body?.message === "string" ? body.message.trim() : "";
     if (!message || message.length > 1000) {
